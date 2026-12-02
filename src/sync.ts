@@ -106,6 +106,37 @@ export function fromDocs(docs: Record<string, Body>): AppState | null {
 }
 
 /**
+ * First load: the cloud copy wins over whatever this device had. When the cloud has no whole copy of this
+ * account (no `meta` yet, e.g. a new account whose first documents are those of a shared project it just
+ * joined), this device's own documents fill in what's missing, so they get uploaded rather than everything
+ * the cloud has (the shared project!) being taken for deleted. `null`: not even that makes a whole state.
+ */
+export function firstLoad(remote: Record<string, string>, local: Record<string, string>): AppState | null {
+  const parse = (docs: Record<string, string>) => fromDocs(Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, JSON.parse(v)])))
+  const whole = parse(remote)
+  if (whole) return whole
+  const own = Object.fromEntries(Object.entries(local).filter(([id]) => !splitDocId(id).projectId && !(id in remote)))
+  return parse({ ...own, ...remote })
+}
+
+/**
+ * Whether a document that's gone from this device may be deleted in the cloud. A shared project's documents
+ * belong to everyone in it: only when this device still has that project's board (a list deleted from it)
+ * or just turned that board back into an own board (unshareBoard). Otherwise this device simply doesn't have
+ * the project (not loaded yet, left, or an outdated copy) and must not wipe it for everyone.
+ */
+export function mayDelete(id: string, state: AppState, synced: Record<string, string>): boolean {
+  const { projectId } = splitDocId(id)
+  if (!projectId) return true
+  if (Object.values(state.boards).some((b) => b.projectId === projectId)) return true
+  return Object.keys(synced).some((k) => {
+    const d = splitDocId(k)
+    const board = d.projectId === projectId && d.doc.startsWith('board-') ? state.boards[d.doc.slice('board-'.length)] : undefined
+    return !!board && !board.projectId
+  })
+}
+
+/**
  * A card only leaves every list by going into the trash. If a document from the cloud would make one
  * vanish anyway (another device saving an outdated copy of a list), it stays where it was; the next save
  * writes it back.
@@ -167,7 +198,14 @@ function unwrap(data: Body): { json: string; rev: number } {
 const CREATE_GRACE_MS = 2 * 60 * 1000
 
 /** The cloud the app syncs to: claude.ai's artifact database, or Supabase on the self-hosted site. */
+/**
+ * `?offline` in the address: don't connect to the cloud at all, so what this device still has stored can be
+ * looked at and copied out (設定 › 備份) without the cloud copy replacing it first.
+ */
+export const offlineMode = () => new URLSearchParams(location.search).has('offline')
+
 async function connectBackend(): Promise<ClaudeDbCollection | null> {
+  if (offlineMode()) return null
   const claude = window.claude
   if (claude) {
     const [db, user] = await Promise.all([claude.use('db'), claude.use('user')])
@@ -270,6 +308,11 @@ export function useCloudSync(state: AppState, dispatch: (a: Action) => void) {
         }
         if (conflict) continue
         for (const id of removed) {
+          if (!mayDelete(id, stateRef.current, synced.current)) {
+            logSync(`不刪除 ${id}：這台裝置沒有那個共用專案的看板`)
+            delete synced.current[id]
+            continue
+          }
           await col.current.doc(id).delete()
           delete synced.current[id]
           delete created.current[id]
@@ -327,12 +370,23 @@ export function useCloudSync(state: AppState, dispatch: (a: Action) => void) {
               void flush()
               return
             }
-            // The cloud copy wins over whatever this device had stored locally.
-            logSync(`載入雲端資料（${Object.keys(remote).length} 份）`)
-            synced.current = remote
+            // The cloud copy wins over whatever this device had stored locally (see firstLoad).
+            logSync(`載入雲端資料（${Object.keys(remote).length} 份）${remote.meta ? '' : '，還沒有自己的資料，用這台裝置的補上'}`)
             revs.current = { ...remoteRev }
-            const next = fromDocs(Object.fromEntries(Object.entries(remote).map(([k, v]) => [k, JSON.parse(v)])))
-            if (next) dispatch({ type: 'hydrate', state: next })
+            const next = firstLoad(remote, stringify(toDocs(stateRef.current)))
+            if (next) {
+              synced.current = remote
+              const hydrated = migrate(next)
+              stateRef.current = hydrated
+              dispatch({ type: 'hydrate', state: hydrated })
+              // Uploads this device's own documents if the cloud had none yet.
+              if (!remote.meta) void flush()
+            } else {
+              // Can't make sense of the cloud copy: keep this device's data and only add to the cloud, never delete.
+              logSync('雲端資料不完整，保留這台裝置的資料')
+              synced.current = {}
+              void flush()
+            }
             setStatus('synced')
             return
           }
