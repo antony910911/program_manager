@@ -55,7 +55,7 @@ import { SplitView } from './views/SplitView'
 import { FolioView } from './views/FolioView'
 import { CompanyCalendarView } from './views/CompanyCalendarView'
 import { extensionsOf, folioUrl, tabOrder, viewOrder } from './extensions'
-import { useCloudSync } from './sync'
+import { offlineMode, useCloudSync } from './sync'
 import { useInbox } from './inbox'
 import { useCalendarSync } from './calendar'
 import type { SyncStatus } from './sync'
@@ -102,6 +102,7 @@ export default function App({ account }: { account: Account | null }) {
   // An invite link opened before signing in (projects.ts capturePendingJoin): join once signed in.
   useEffect(() => {
     if (!account || !usesSupabase()) return
+    if (offlineMode()) return
     const code = takePendingJoin()
     if (!code) return
     joinProject(code).then(
@@ -484,6 +485,11 @@ export default function App({ account }: { account: Account | null }) {
           <button className="icon-btn" onClick={calendar.clearNotice} aria-label="關閉">
             <X size={16} />
           </button>
+        </div>
+      )}
+      {offlineMode() && (
+        <div className="app-notice error" role="status">
+          <span>離線檢視：沒有連到雲端，這裡是這台裝置上存的資料，改了也不會同步。要備份請到「設定 › 備份」複製。</span>
         </div>
       )}
       {joinNotice && (

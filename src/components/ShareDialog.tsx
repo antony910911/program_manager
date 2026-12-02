@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, Link2, LogOut, Trash2, Undo2, UserRound, Users, X } from 'lucide-react'
+import { Check, Copy, Link2, LogOut, Mail, Trash2, Undo2, UserRound, Users, X } from 'lucide-react'
 import type { Board } from '../types'
 import type { Action } from '../store'
 import { ACCENT_SWATCHES } from '../theme'
 import {
   ROLE_NAMES,
+  addMemberByEmail,
   createInvite,
   createProject,
   deleteProject,
   inviteLink,
+  listEmailInvites,
   listInvites,
+  removeEmailInvite,
   removeMember,
   revokeInvite,
   saveProfile,
@@ -135,6 +138,7 @@ export function ShareDialog({ board, dispatch, onClose, onGone }: { board: Board
               <p className="muted small">擁有者可以邀請、移除成員和刪除專案；成員可以編輯卡片和清單；檢視者只能看。</p>
             </section>
 
+            {project.myRole === 'owner' && <AddByEmail projectId={project.id} onAdded={ctx.refresh} />}
             {project.myRole === 'owner' && <InviteSection projectId={project.id} />}
 
             <ProfileSection />
@@ -198,6 +202,99 @@ export function ShareDialog({ board, dispatch, onClose, onGone }: { board: Board
   )
 }
 
+/** Like Grabit: the owner types a colleague's e-mail address; they're in as soon as they sign in. */
+function AddByEmail({ projectId, onAdded }: { projectId: string; onAdded: () => void }) {
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState<Role>('member')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const [pending, setPending] = useState<{ email: string; role: Role }[]>([])
+  const [tick, setTick] = useState(0)
+
+  useEffect(() => {
+    let stopped = false
+    listEmailInvites(projectId).then(
+      (list) => !stopped && setPending(list),
+      () => !stopped && setPending([]),
+    )
+    return () => {
+      stopped = true
+    }
+  }, [projectId, tick])
+
+  return (
+    <section>
+      <h4>
+        <Mail size={15} /> 用 Email 加入成員
+      </h4>
+      <p className="muted small">輸入同事登入 Mothership 用的 Email。已經有帳號的人會直接加入；還沒註冊的，等他用這個 Email 註冊並登入後就會自動加入，不用點任何連結。</p>
+      <form
+        className="row wrap"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (!email.trim()) return
+          setBusy(true)
+          setNote(null)
+          try {
+            const r = await addMemberByEmail(projectId, email.trim(), role)
+            setNote({
+              ok: true,
+              text: r === 'added' ? `已加入 ${email.trim()}。` : `${email.trim()} 還沒有帳號，請他用這個 Email 註冊，登入後就會自動加入。`,
+            })
+            setEmail('')
+            setTick((t) => t + 1)
+            onAdded()
+          } catch (err) {
+            setNote({ ok: false, text: (err as Error).message })
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        <input type="email" placeholder="同事的 Email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="同事的 Email" />
+        <select value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="角色">
+          {(['member', 'viewer', 'owner'] as Role[]).map((r) => (
+            <option key={r} value={r}>
+              {ROLE_NAMES[r]}
+            </option>
+          ))}
+        </select>
+        <button className="btn primary" disabled={busy || !email.trim()}>
+          加入
+        </button>
+      </form>
+      {note && <p className={note.ok ? 'ok-text' : 'error-text'}>{note.text}</p>}
+      {pending.length > 0 && (
+        <>
+          <h5 className="muted small">等對方註冊後加入</h5>
+          {pending.map((p) => (
+            <div key={p.email} className="row small">
+              <span>
+                {p.email} · {ROLE_NAMES[p.role]}
+              </span>
+              <span className="spacer" />
+              <ConfirmButton
+                className="btn small"
+                confirmText="再按一次取消"
+                onConfirm={async () => {
+                  try {
+                    await removeEmailInvite(projectId, p.email)
+                    setTick((t) => t + 1)
+                  } catch (err) {
+                    setNote({ ok: false, text: (err as Error).message })
+                  }
+                }}
+              >
+                取消
+              </ConfirmButton>
+            </div>
+          ))}
+        </>
+      )}
+    </section>
+  )
+}
+
 function InviteSection({ projectId }: { projectId: string }) {
   const [role, setRole] = useState<Role>('member')
   const [days, setDays] = useState('7')
@@ -224,9 +321,9 @@ function InviteSection({ projectId }: { projectId: string }) {
   return (
     <section>
       <h4>
-        <Link2 size={15} /> 邀請成員
+        <Link2 size={15} /> 或用邀請連結
       </h4>
-      <p className="muted small">產生一條連結，用 LINE、Teams 或 Email 傳給同事。對方登入（或註冊）後就會加入，之後直接登入就看得到這個專案，不用再點連結。</p>
+      <p className="muted small">不知道對方的 Email 時，可以產生一條連結，用 LINE、Teams 或 Email 傳給同事。對方登入（或註冊）後就會加入，之後直接登入就看得到這個專案，不用再點連結。</p>
       <div className="row wrap">
         <Segmented<Role>
           value={role}

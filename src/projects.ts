@@ -52,6 +52,8 @@ const MESSAGES: [RegExp, string][] = [
   [/invite link is invalid or expired/, '邀請連結無效、已過期或已被撤銷。請跟專案擁有者要一條新的。'],
   [/only owners can invite/, '只有擁有者可以邀請成員。'],
   [/at least one owner/, '專案至少要有一位擁有者。請先把另一位成員設成擁有者。'],
+  [/invalid email/, 'Email 格式不正確。'],
+  [/add_member_by_email|claim_email_invites|project_email_invites/, '要用 Email 加入成員，請管理員在 Supabase 再執行一次最新的 supabase/shared.sql。'],
   [/row-level security|permission denied/, '你沒有權限做這件事。'],
   [/does not exist|schema cache/, '這個網站的資料庫還沒啟用共用專案（需要執行 supabase/shared.sql）。'],
 ]
@@ -83,6 +85,19 @@ export function useProjects(userId: string | undefined): Projects {
   useEffect(() => {
     setActivityActor(enabled ? userId! : null)
   }, [enabled, userId])
+
+  // Projects this user's e-mail address was added to before they had an account (add_member_by_email).
+  useEffect(() => {
+    if (!enabled || !supabase) return
+    void supabase.rpc('claim_email_invites').then(({ data, error }) => {
+      if (error) return // shared.sql from before e-mail invites: nothing to claim
+      if (typeof data === 'number' && data > 0) {
+        logSync(`用 Email 加入了 ${data} 個共用專案`)
+        refresh()
+        reloadDocs()
+      }
+    })
+  }, [enabled, userId, refresh])
 
   useEffect(() => {
     if (!enabled || !supabase) return
@@ -187,6 +202,19 @@ export async function listInvites(projectId: string): Promise<Invite[]> {
     revoked: r.revoked as boolean,
   }))
 }
+
+/** 'added': they have an account and are in the project now; 'pending': added when they first sign in. */
+export const addMemberByEmail = (projectId: string, email: string, role: Role) =>
+  rpc<'added' | 'pending'>('add_member_by_email', { p_project: projectId, p_email: email, p_role: role })
+
+export async function listEmailInvites(projectId: string): Promise<{ email: string; role: Role }[]> {
+  const { data, error } = await supabase!.from('project_email_invites').select('email, role').eq('project_id', projectId).order('created_at')
+  if (error) throw friendly(error)
+  return data.map((r) => ({ email: r.email as string, role: r.role as Role }))
+}
+
+export const removeEmailInvite = (projectId: string, email: string) =>
+  run(supabase!.from('project_email_invites').delete().eq('project_id', projectId).eq('email', email))
 
 export const revokeInvite = (id: string) => run(supabase!.from('project_invites').update({ revoked: true }).eq('id', id))
 

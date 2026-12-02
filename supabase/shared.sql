@@ -7,8 +7,8 @@
 --   owner  - edits, invites, changes roles, removes members, deletes the project
 --   member - edits the board, lists and cards
 --   viewer - only reads
--- People join with an invite link (project_invites, only the code's hash is stored). Once joined, the
--- project stays in their board list; the link is not needed again.
+-- Owners add people by e-mail address (project_email_invites until that person has an account), or send an
+-- invite link (project_invites, only the code's hash is stored). Once in, the project stays in their board list.
 
 -- Display names for people who share a project (the e-mail address is never shown to others).
 create table if not exists public.profiles (
@@ -294,6 +294,97 @@ begin
   );
 end;
 $$;
+
+-- Adding people by e-mail address (like Grabit): an owner types a colleague's address. Someone who already
+-- has an account here is added right away; otherwise the address waits in project_email_invites and the
+-- person is added the first time they sign in with it (claim_email_invites, which the app calls on start).
+create table if not exists public.project_email_invites (
+  project_id uuid not null references public.projects (id) on delete cascade,
+  email text not null check (email = lower(email) and length(email) between 3 and 320),
+  role text not null check (role in ('owner', 'member', 'viewer')),
+  created_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  primary key (project_id, email)
+);
+create index if not exists project_email_invites_email_idx on public.project_email_invites (email);
+
+grant select, delete on public.project_email_invites to authenticated;
+alter table public.project_email_invites enable row level security;
+drop policy if exists "owners read email invites" on public.project_email_invites;
+drop policy if exists "owners delete email invites" on public.project_email_invites;
+create policy "owners read email invites" on public.project_email_invites
+  for select to authenticated using (public.project_role(project_id) = 'owner');
+create policy "owners delete email invites" on public.project_email_invites
+  for delete to authenticated using (public.project_role(project_id) = 'owner');
+
+-- 'added' (has an account: now a member; an existing member keeps their role) or 'pending'.
+create or replace function public.add_member_by_email(p_project uuid, p_email text, p_role text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  addr text := lower(trim(coalesce(p_email, '')));
+  uid uuid;
+begin
+  if public.project_role(p_project) is distinct from 'owner' then
+    raise exception 'only owners can invite' using errcode = '42501';
+  end if;
+  if p_role not in ('owner', 'member', 'viewer') then
+    raise exception 'invalid role' using errcode = '22023';
+  end if;
+  if addr !~ '^[^@[:space:]]+@[^@[:space:]]+$' then
+    raise exception 'invalid email' using errcode = '22023';
+  end if;
+  select id into uid from auth.users where lower(email) = addr limit 1;
+  if uid is null then
+    insert into public.project_email_invites (project_id, email, role, created_by)
+    values (p_project, addr, p_role, auth.uid())
+    on conflict (project_id, email) do update set role = excluded.role;
+    return 'pending';
+  end if;
+  insert into public.profiles (user_id, display_name)
+  values (uid, left(split_part(addr, '@', 1), 40))
+  on conflict (user_id) do nothing;
+  insert into public.project_members (project_id, user_id, role) values (p_project, uid, p_role)
+  on conflict (project_id, user_id) do nothing;
+  return 'added';
+end;
+$$;
+
+-- Joins the projects the signed-in user's e-mail address was added to before they had an account.
+create or replace function public.claim_email_invites()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  addr text;
+  n integer;
+begin
+  if auth.uid() is null then
+    return 0;
+  end if;
+  select lower(email) into addr from auth.users where id = auth.uid();
+  if addr is null or not exists (select 1 from public.project_email_invites where email = addr) then
+    return 0;
+  end if;
+  perform public.ensure_profile();
+  insert into public.project_members (project_id, user_id, role)
+  select project_id, auth.uid(), role from public.project_email_invites where email = addr
+  on conflict (project_id, user_id) do nothing;
+  get diagnostics n = row_count;
+  delete from public.project_email_invites where email = addr;
+  return n;
+end;
+$$;
+
+revoke all on function public.add_member_by_email(uuid, text, text) from public;
+revoke all on function public.claim_email_invites() from public;
+grant execute on function public.add_member_by_email(uuid, text, text) to authenticated;
+grant execute on function public.claim_email_invites() to authenticated;
 
 revoke all on function public.ensure_profile() from public;
 revoke all on function public.create_project(text) from public;
