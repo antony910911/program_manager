@@ -159,3 +159,25 @@ test('a calendar change to a shared card is sent again from the app instead of c
   assert.equal(m.docs.get('board-f')!.data.board.listIds.length, 0)
   assert.equal(m.docs.get('meta')!.data.sharedCalHash.s1, null)
 })
+
+test('ingestInbox turns an e-mail into a card once, in the list it names', () => {
+  const m = model([card('a')])
+  const mail = { type: 'mail', id: 'AAMk1', subject: '行程通知', from: 'boss@corp.com', received: '2026-12-06T06:03:00Z', body: '<p>Hi</p>', list: '行事曆' }
+  ingestInbox(m, [mail, { ...mail }], TZ)
+  const board = m.docs.get('board-f')!.data.board
+  assert.equal(board.listIds.length, 2)
+  const cal = listDoc(m, 'list-' + board.listIds[1])
+  assert.equal(cal.list.title, '行事曆')
+  assert.equal(cal.cards.length, 1)
+  assert.equal(cal.cards[0].title, '行程通知')
+  assert.equal(cal.cards[0].mailId, 'AAMk1')
+  assert.equal(cal.cards[0].description, '寄件人：boss@corp.com\n收到：2026-12-06 14:03\n\nHi')
+  // Again later (the flow ran twice), or after the card was deleted: nothing new.
+  ingestInbox(m, [mail], TZ)
+  assert.equal(listDoc(m, 'list-' + board.listIds[1]).cards.length, 1)
+  const m2 = model([], [{ doc_id: 'trash', data: { items: [{ card: card('gone', { mailId: 'AAMk1' }) }] } }])
+  ingestInbox(m2, [{ ...mail, list: '' }], TZ)
+  assert.equal(listDoc(m2, 'list-l1').cards.length, 0)
+  ingestInbox(m2, [{ ...mail, id: 'other', list: '' }], TZ)
+  assert.equal(listDoc(m2, 'list-l1').cards[0].title, '行程通知')
+})

@@ -2084,6 +2084,18 @@ input.full {
     color: #4ade80;
   }
 }
+.source-chip.mail {
+  color: #0369a1;
+  background: color-mix(in srgb, #0a84ff 16%, transparent);
+}
+:root[data-theme='dark'] .source-chip.mail {
+  color: #7dd3fc;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .source-chip.mail {
+    color: #7dd3fc;
+  }
+}
 .list-empty.active {
   border-color: var(--accent);
   color: var(--accent);

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { AlignLeft, Check, ChevronDown, ChevronRight, Ellipsis, MessageSquare, Plus, Sparkles, SquareCheck, Trash2, Users, X } from 'lucide-react'
+import { AlignLeft, Check, ChevronDown, ChevronRight, Ellipsis, Mail, MessageSquare, Plus, Sparkles, SquareCheck, Trash2, Users, X } from 'lucide-react'
 import type { AppState, Card, Filter, ID, List } from '../types'
 import type { Action } from '../store'
 import { cardBoard, isSharedCard } from '../store'
@@ -330,6 +330,11 @@ export function CardTile({ state, card, dragging, landed, showProject, compact, 
         <span className={'project-chip' + (shared ? ' shared' : '')} title={shared ? '共用專案的卡片：同事在專案裡照樣看得到它' : undefined}>
           {shared ? <Users size={11} /> : <span style={{ background: project.color }} />}
           {homeList ? `${project.title} · ${homeList.title}` : project.title}
+        </span>
+      )}
+      {card.mailId && !compact && (
+        <span className="source-chip mail" title="從 Outlook 收到的信">
+          <Mail size={11} /> Outlook
         </span>
       )}
       {card.sourceId && !compact && (

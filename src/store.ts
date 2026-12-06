@@ -241,7 +241,7 @@ export type Action =
   /** Delete one trashed card for good, or empty the trash when cardId is omitted. */
   | { type: 'purgeTrash'; cardId?: ID }
   /** Todos sent over from Beamup (see inbox.ts). */
-  | { type: 'ingestInbox'; items: (InboxTodo | InboxEvent)[] }
+  | { type: 'ingestInbox'; items: (InboxTodo | InboxEvent | InboxMail)[] }
   /** Replace everything with state loaded from the cloud. */
   | { type: 'hydrate'; state: AppState }
   /** A board became a shared project (supabase/shared.sql); its board and lists move there on the next save. */
@@ -685,7 +685,15 @@ function baseReducer(s: AppState, a: Action): AppState {
     case 'purgeTrash':
       return { ...s, trash: a.cardId ? s.trash.filter((t) => t.card.id !== a.cardId) : [] }
     case 'ingestInbox':
-      return a.items.reduce((acc: AppState, item) => (String(item?.type).startsWith('event.') ? ingestEvent(acc, item as InboxEvent) : ingestTodo(acc, item as InboxTodo)), s)
+      return a.items.reduce(
+        (acc: AppState, item) =>
+          item?.type === 'mail'
+            ? ingestMail(acc, item)
+            : String(item?.type).startsWith('event.')
+              ? ingestEvent(acc, item as InboxEvent)
+              : ingestTodo(acc, item as InboxTodo),
+        s,
+      )
     case 'hydrate':
       return migrate(a.state)
     case 'bindMember': {
@@ -849,6 +857,8 @@ export type CalendarChange =
 
 /** What a card puts on the calendar (shared with the calendar function, which syncs while the app is closed). */
 import { calendarHash } from '../supabase/functions/calendar/cardhash.ts'
+import { mailCard } from '../supabase/functions/calendar/mail.ts'
+import type { InboxMail } from '../supabase/functions/calendar/mail.ts'
 export { calendarHash }
 
 const CALENDAR_LIST = '行事曆'
@@ -915,6 +925,8 @@ function completion(card: Card, completed: boolean | undefined): Partial<Card> {
   if (completed === undefined || completed === card.completed) return {}
   return { completedAt: completed ? today() : null }
 }
+
+export type { InboxMail }
 
 /** A todo as Beamup sends it (see thought_task_entry js/sync/todo.js). */
 export interface InboxTodo {
@@ -1006,6 +1018,32 @@ function ingestTodo(s: AppState, t: InboxTodo): AppState {
   )
 }
 
+/** An e-mail from the Outlook flow (supabase/mail.sql) becomes a card in a top list, once. */
+function ingestMail(s: AppState, t: InboxMail): AppState {
+  const mail = mailCard(t, (iso) => {
+    const d = new Date(iso)
+    return `${ymd(d)} ${hhmm(d)}`
+  })
+  if (!mail) return s
+  if (Object.values(s.cards).some((c) => c.mailId === mail.mailId) || s.trash.some((i) => i.card.mailId === mail.mailId)) return s
+  const named = (st: AppState) => st.boards[st.focusBoardId].listIds.find((id) => st.lists[id].title.trim() === mail.list)
+  let next = s
+  if (!named(next)) next = baseReducer(next, { type: 'addList', boardId: next.focusBoardId, title: mail.list })
+  const listId = named(next)
+  if (!listId) return s
+  const list = next.lists[listId]
+  const card = newCard(listId, mail.title, { description: mail.description, dueDate: mail.dueDate, mailId: mail.mailId })
+  return log(
+    {
+      ...next,
+      cards: { ...next.cards, [card.id]: card },
+      lists: { ...next.lists, [listId]: { ...list, cardIds: [...list.cardIds, card.id] } },
+    },
+    next.focusBoardId,
+    `從 Outlook 收到信「${mail.title}」`,
+  )
+}
+
 /** Fill in fields added after data was first saved. */
 type PetKind = 'todo.add' | 'todo.done' | 'note.add' | 'event.add' | 'list.add'
 
@@ -1019,6 +1057,9 @@ function rewardFor(prev: AppState, next: AppState, a: Action): { kind: PetKind; 
     case 'addList':
       return { kind: 'list.add', text: `新清單「${a.title}」！` }
     case 'ingestInbox': {
+      const mails = a.items.filter((t) => t?.type === 'mail').length
+      if (mails && next.cards !== prev.cards)
+        return { kind: 'todo.add', text: mails > 1 ? `Outlook 送來 ${mails} 封信！` : '收到 Outlook 的信！', count: mails }
       const n = a.items.filter((t) => t?.type === 'todo.created').length
       if (n) return { kind: 'todo.add', text: n > 1 ? `Beamup 送來 ${n} 件待辦！` : '收到 Beamup 的待辦！', count: n }
       return a.items.some((t) => t?.type === 'event.created') ? { kind: 'event.add', text: '收到 Beamup 的行程！' } : null

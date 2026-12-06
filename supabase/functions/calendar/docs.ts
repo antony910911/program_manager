@@ -8,6 +8,7 @@
 import { calendarHash } from './cardhash.ts'
 import type { CardPush } from './events.ts'
 import { localDate, localTime } from './events.ts'
+import { mailCard } from './mail.ts'
 import type { Change } from './sync.ts'
 
 // deno-lint-ignore no-explicit-any
@@ -246,12 +247,20 @@ export function applyChanges(m: Model, changes: Change[], tz: string) {
   }
 }
 
-/** Beamup items waiting in the inbox, applied like the app's ingestInbox (without the alien's rewards). */
+/** Beamup items and e-mails waiting in the inbox, applied like the app's ingestInbox (without the alien's rewards). */
 export function ingestInbox(m: Model, items: Json[], tz: string) {
   const today = localDate(new Date().toISOString(), tz)
   const all = () => lists(m).flatMap((l) => l.data.cards as Json[])
   for (const t of items) {
     if (!t || typeof t.id !== 'string') continue
+    if (t.type === 'mail') {
+      // An e-mail from the Power Automate flow (supabase/mail.sql): a new card once, never updated after.
+      const mail = mailCard(t, (iso) => `${localDate(iso, tz)} ${localTime(iso, tz)}`)
+      if (!mail || all().some((c) => c.mailId === mail.mailId) || trashItems(m).some((i) => i.card?.mailId === mail.mailId)) continue
+      const listId = focusList(m, mail.list, null, true)
+      if (listId) addCard(m, listId, newCard(listId, { title: mail.title, description: mail.description, dueDate: mail.dueDate, mailId: mail.mailId }))
+      continue
+    }
     if (String(t.type).startsWith('event.')) {
       const sourceId = 'ev:' + t.id
       const existing = all().find((c) => c.sourceId === sourceId)
