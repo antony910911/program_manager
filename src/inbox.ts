@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react'
-import type { Action, InboxTodo } from './store'
+import type { Action, InboxMail, InboxTodo } from './store'
 import { supabase, usesSupabase } from './supabase'
 import { logSync } from './synclog'
 import type { SyncStatus } from './sync'
 
 /**
- * Todos from Beamup (thought-task-entry) arrive in the Supabase `inbox` table (see supabase/inbox.sql).
+ * Todos from Beamup (thought-task-entry) and e-mails from the Outlook flow (supabase/mail.sql) arrive in the Supabase `inbox` table (see supabase/inbox.sql).
  * Each device claims rows by deleting them and reading back what it deleted, so a todo becomes a card
  * once even with several devices open. Only runs after the first cloud load, so hydrate can't drop it.
  */
@@ -30,8 +30,8 @@ export function useInbox(userId: string | undefined, status: SyncStatus, dispatc
         if (error || !data?.length) continue
         const items = data
           .sort((a, b) => Number(a.id) - Number(b.id))
-          .map((r) => r.payload as InboxTodo)
-        logSync(`收到 Beamup：${items.map((t) => `${t.type} ${t.title ?? ''}`).join('、')}`)
+          .map((r) => r.payload as InboxTodo | InboxMail)
+        logSync(`收到：${items.map((t) => (t.type === 'mail' ? `Outlook 信 ${t.subject ?? ''}` : `Beamup ${t.type} ${t.title ?? ''}`)).join('、')}`)
         dispatchRef.current({ type: 'ingestInbox', items })
       } while (again)
       busy = false

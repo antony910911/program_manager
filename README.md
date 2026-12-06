@@ -39,6 +39,7 @@ npm run lint
 | **外星人夥伴**（來自 Beamup） | 首頁的像素外星人（Blip、Zorp、Pom、Glim、Bolt、木乃伊 Mumu）：戳他、連戳會頭暈、長按摸頭、點空地叫他走過去；會自己散步、跳舞、接星星、開飛碟；完成卡片／待辦清單、新增卡片、設到期日、留言都會餵他星星，累積經驗升級、連續天數、解鎖配件；狀態跟資料一起同步 |
 | **連接 Beamup** | 在 Beamup（thought-task-entry）新增的待辦，自動變成雙層模式上方「待辦」清單的卡片（高優先進「急件」），修改、完成也會同步；設定方式見 [DEPLOY.md](DEPLOY.md#連接-beamup在-beamup-打待辦直接進上方待辦清單) |
 | **完成與年度回顧** | 卡片打勾完成後離開清單，收進清單底部的「已完成」（可展開、可改回未完成），並自動記下完成日；時間軸可切換「計畫」（開始日→到期日）或「實際」（建立→完成）；「回顧」分頁與首頁的「年度回顧」依月份列出每年完成的卡片、各專案完成數與準時率 |
+| **Outlook 郵件變成卡片** | 公司 Microsoft 365 收到的行程信，由 Power Automate 雲端流程送過來，自動變成上方清單的卡片（主旨、寄件人、時間、內文）；電腦關機也會收；設定見 [DEPLOY.md](DEPLOY.md#outlook-郵件變成卡片power-automate電腦關機也會跑) |
 | **行事曆同步** | 連接 Google 日曆、Outlook、iCloud：有日期的卡片 ↔ 行程雙向同步（新增、修改、完成加 ✓、刪除），行事曆上 90 天內的行程變成上方「行事曆」清單的卡片；Beamup 的行程也能經由 Mothership 寫進行事曆；不開 App 時雲端每 5 分鐘同步一次；設定見 [DEPLOY.md](DEPLOY.md#連接行事曆googleoutlookicloud-雙向同步) |
 | **共用專案** | 自架（Supabase）版可以把看板轉成共用專案，用邀請連結請同事加入；分擁有者、成員、檢視者三種角色，卡片可指派給專案成員，篩選列有「指派給我」；其他看板仍只有自己看得到。設定見 [DEPLOY.md](DEPLOY.md#共用專案和同事一起用同一個看板) |
 | **擴充分頁** | 每個人在「設定 → 上方的分頁」自己決定要不要開，設定跟著帳號同步，預設關閉。**Folio**：填自己的 Folio 網址後，上方多一個 Folio 按鈕，在 Mothership 裡直接用 Folio 筆記（另有「在新視窗開啟」）。**公司行事曆**：連不到的公司行事曆（例如要 VPN 的 Exchange）由 iPhone 捷徑定時送過來，用整個月的月曆唯讀顯示，也會一起排上自己有日期的卡片；設定見 [DEPLOY.md](DEPLOY.md#公司行事曆分頁唯讀由-iphone-送過來) |
@@ -56,7 +57,8 @@ src/
   supabase.ts           Supabase 連線與資料表介面（自架網站用；個人的 user_docs 與共用專案的 project_docs）
   docids.ts             文件名稱：個人的 board-/list-，共用專案的 p/<專案>/board-、p/<專案>/list-
   projects.ts           共用專案：成員與角色、邀請連結、加入、卡片可指派的成員
-  inbox.ts              接收 Beamup 送來的待辦
+  inbox.ts              接收 Beamup 送來的待辦和 Outlook 的信
+  mail.ts               Outlook 郵件連接碼與 Power Automate 要貼的內容（信轉卡片的邏輯在 supabase/functions/calendar/mail.ts）
   extensions.ts         擴充分頁（Folio 等）的預設值與網址檢查
   companyCalendar.ts    公司行事曆分頁（讀 supabase/company-calendar.sql 的資料、連接碼）；companyEvents.ts 解析與分天
   calendar.ts           行事曆同步（呼叫 supabase/functions/calendar）（supabase/inbox.sql 的 inbox 資料表）

@@ -111,7 +111,7 @@ begin
       where d.user_id = owner and d.doc_id = 'trash' and coalesce(i -> 'card' ->> 'sourceId', '') <> ''
     ), '[]'::jsonb),
     -- Sent but not yet taken in by Mothership.
-    'pending', coalesce((select jsonb_agg(payload ->> 'id') from public.inbox where user_id = owner), '[]'::jsonb)
+    'pending', coalesce((select jsonb_agg(payload ->> 'id') from public.inbox where user_id = owner and payload ->> 'type' is distinct from 'mail'), '[]'::jsonb)
   );
 end;
 $$;

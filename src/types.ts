@@ -80,6 +80,8 @@ export interface Card {
   autoStarted?: string | null
   /** Id of the todo this card came from in Beamup (thought-task-entry), so later edits update it. */
   sourceId?: string
+  /** Outlook message id of the e-mail this card was made from (supabase/mail.sql), so it is made once. */
+  mailId?: string
 }
 
 export interface List {

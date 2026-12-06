@@ -90,9 +90,10 @@ VITE_SUPABASE_ANON_KEY=eyJ...
 | 3 | [`supabase/company-calendar.sql`](supabase/company-calendar.sql) | 上方的「公司行事曆」分頁 |
 | 4 | [`supabase/inbox.sql`](supabase/inbox.sql) | 連接 Beamup |
 | 5 | [`supabase/grabit.sql`](supabase/grabit.sql) | 卡片附件從 Grabit 選檔案 |
-| 6 | [`supabase/calendar.sql`](supabase/calendar.sql)，再 [`supabase/calendar-cron.sql`](supabase/calendar-cron.sql) | 行事曆同步（見下面「連接行事曆」） |
+| 6 | [`supabase/mail.sql`](supabase/mail.sql)（要在 `inbox.sql` 之後） | Outlook 郵件變成卡片（Power Automate） |
+| 7 | [`supabase/calendar.sql`](supabase/calendar.sql)，再 [`supabase/calendar-cron.sql`](supabase/calendar-cron.sql) | 行事曆同步（見下面「連接行事曆」） |
 
-`schema.sql` 一定要最先跑；其他都在它之後，彼此沒有先後（只有 `calendar-cron.sql` 要在 `calendar.sql` 之後）。每一段都可以重複執行，不會動到資料，所以每次更新到新版後，把跑過的都再跑一次最保險。
+`schema.sql` 一定要最先跑；其他都在它之後，彼此沒有先後（只有 `calendar-cron.sql` 要在 `calendar.sql` 之後、`mail.sql` 要在 `inbox.sql` 之後）。每一段都可以重複執行，不會動到資料，所以每次更新到新版後，把跑過的都再跑一次最保險。
 
 ## 共用專案（和同事一起用同一個看板）
 
@@ -253,6 +254,82 @@ Mothership 不用開著：做完下面「不開 App 也同步」後，最多 5 �
 - 行事曆的行程只會收進今天起 90 天內的。重複的行程（例如每週例會）會一次一張卡片。
 - iCloud 的重複行程只能從行事曆那邊修改；在 Mothership 改這類卡片，不會改到 iCloud。
 - 從 Mothership 新增的行程是全天行程；只有帶時間的卡片（例如 Beamup 送來的行程）會是有時段的行程。
+
+## Outlook 郵件變成卡片（Power Automate，電腦關機也會跑）
+
+公司 Microsoft 365 信箱收到的行程信，由 **Power Automate 雲端流程**在微軟雲端收下，用 HTTP 送到你的 Supabase，Mothership 再把它變成雙層模式上方清單的卡片：
+
+- **標題**＝信的主旨；**描述**＝寄件人、收到時間、內文（HTML 會轉成好讀的純文字，表格、清單、連結都保留；太長的信只留前 20,000 字）。
+- 卡片上有藍色的 **Outlook** 標記。同一封信只會建一張卡（流程重跑、或你刪掉卡片後再送一次都不會重複）。
+- 不用開公司電腦、不用開 Outlook。Mothership 下次打開時卡片就會出現；有連接行事曆、也做了「[不開 App 也同步](#不開-app-也同步每-5-分鐘)」的話，雲端 5 分鐘內就會先把卡片建好。信在那之前會安全地放在 Supabase 等著，不會漏。
+
+### 第 1 步：建立資料表（只做一次）
+
+Supabase → **SQL Editor** → **New query**：先貼 [`supabase/inbox.sql`](supabase/inbox.sql) → **Run**（連接 Beamup 時跑過就不用再跑，不過再跑一次也沒關係），再貼 [`supabase/mail.sql`](supabase/mail.sql) → **Run**。
+
+### 第 2 步：在 Mothership 拿到要貼的內容
+
+Mothership → 右上角 **設定** → 「和其他 App 連動」→ **Outlook 郵件** → **產生連接碼**。
+
+選好「信要放進哪個清單」（預設「待辦」，也可以選「行事曆」等上方清單；清單不存在會自動建立），下面會出現三段：**網址**、**標頭**、**本文**，每段都有複製按鈕。
+
+### 第 3 步：建立 Power Automate 流程
+
+1. 用公司帳號登入 <https://make.powerautomate.com> → 左邊 **建立（Create）** → **自動化雲端流程（Automated cloud flow）**。
+2. 流程名稱填「行程信 → Mothership」，觸發程序搜尋 **outlook**，選 **Office 365 Outlook › 當新的電子郵件送達時 (V3)（When a new email arrives (V3)）** → **建立**。
+3. 點觸發程序設定篩選（**顯示所有**／Show all 進階選項）：
+   - **資料夾**：收件匣（Inbox）。
+   - **寄件者（From）**：行程信固定由誰寄（例如 `calendar@公司.com`、秘書或系統信箱），多個用分號 `;` 隔開。
+   - **主旨篩選（Subject Filter）**：主旨裡一定會出現的字，例如 `行程`、`會議通知`。這欄只能填一組字。
+   - **包含附件**：任何（Any）；**僅限重要性**：任何。
+   - 兩個都填，要同時符合才會跑。條件更複雜（例如主旨含「行程」或「會議」）時，觸發程序只填寄件者，在下面加一個 **條件（Condition）** 動作：`主旨` **包含** `行程` **或** `主旨` **包含** `會議`，把下一步的 HTTP 放在「若為 True」裡。
+4. **＋ 新增步驟** → 搜尋 **HTTP** → 選內建的 **HTTP**（圖示是綠色地球，標示 **進階／Premium**）。
+   - **方法（Method）**：`POST`
+   - **URI**：貼上第 2 步的「網址」，長得像 `https://xxxx.supabase.co/rest/v1/rpc/mail_push`
+   - **標頭（Headers）**：右上切到「文字模式」後貼上第 2 步的「標頭」；或一列一列填：`apikey` = 你的 anon key，`Content-Type` = `application/json`
+   - **本文（Body）**：貼上第 2 步的「本文」。範例（連接碼和網址請用 Mothership 給的）：
+
+```json
+{
+  "p_key": "你的連接碼",
+  "p_mail": {
+    "id": "@{triggerOutputs()?['body/id']}",
+    "subject": "@{triggerOutputs()?['body/subject']}",
+    "from": "@{triggerOutputs()?['body/from']}",
+    "received": "@{triggerOutputs()?['body/receivedDateTime']}",
+    "body": "@{triggerOutputs()?['body/body']}",
+    "list": "待辦"
+  }
+}
+```
+
+   `@{…}` 會在貼上後變成動態內容的小方塊（訊息識別碼、主旨、寄件者、接收時間、內文）。如果沒變、或顯示錯誤，就把引號裡的 `@{…}` 刪掉，從「動態內容」面板點同名欄位放回去（**訊息識別碼／Message Id、主旨／Subject、寄件者／From、接收時間／Received Time、內文／Body**），引號要留著。
+   - 可選欄位：`"due": "2026-12-08"`（固定格式 `YYYY-MM-DD`）會變成到期日；`list` 換成別的上方清單名稱，例如 `"行事曆"`。
+5. 右上 **儲存**，再按 **測試（Test）** → **手動** → 寄一封符合條件的信給自己（或請同事寄）。看到 HTTP 步驟綠勾、回應是 `{"ok": true}` 就成功了，打開 Mothership 看卡片。
+
+### 常見狀況
+
+| 看到 | 原因與處理 |
+|---|---|
+| HTTP 回 `invalid connection code` | 連接碼不對或已經「換一組」。回 Mothership 複製新的本文貼回流程。 |
+| HTTP 回 401 / `No API key found` | 標頭少了 `apikey`，或 anon key 貼錯。 |
+| HTTP 回 404 / `Could not find the function public.mail_push` | 第 1 步的 `supabase/mail.sql` 還沒跑。 |
+| 流程跑了但沒有卡片 | Mothership 要登入同一個帳號並打開一次；看「設定 › 同步紀錄」有沒有「收到：Outlook 信 …」。 |
+| 儲存時說 HTTP 需要 Premium 授權，或被「資料外洩防護（DLP）原則」擋下 | 見下面「HTTP 被擋怎麼辦」。 |
+| 流程沒有觸發 | 確認信真的進「收件匣」（被規則移到別的資料夾就不會觸發，或把觸發程序的資料夾改成那個資料夾）；寄件者／主旨篩選太嚴格。 |
+
+### 關於授權和公司 IT
+
+- **HTTP 動作是 Premium（進階）連接器**。Microsoft 365 內含的 Power Automate 只能用標準連接器（Outlook、Teams、SharePoint…），要用 HTTP 需要 **Power Automate Premium（每位使用者）** 或 **Process（每個流程）** 授權。可以先在流程裡點「開始免費試用」試 90 天。
+- 公司 IT 可能用 **DLP 原則**把 HTTP 歸到「封鎖」或「非商務」群組；這時就算有授權也存不了，要請 IT 允許 HTTP 連接器（或只允許送到你的 `*.supabase.co` 網址）。可以這樣跟 IT 說：「流程只會把符合條件的行程信主旨、寄件人、時間和內文 POST 到我個人的專案管理工具（Supabase），不會讀其他資料。」
+- 信件內容會離開公司的 Microsoft 365，存到你的 Supabase。公司如果規定信件不能外傳，先問過 IT 再開。
+- 連接碼放在流程裡，公司的 Power Platform 管理員看得到。它只能「送信進來」，讀不到你的任何資料；擔心的話隨時在 Mothership 按「換一組」。
+
+### HTTP 被擋怎麼辦（替代做法）
+
+1. **iPhone 捷徑自動化**（不需要 Premium）：公司信箱如果加在 iPhone 內建的「郵件」App，可以在「捷徑」App → **自動化** → **電子郵件**，設定「寄件者是…／主旨包含…」時執行 → 動作用「取得 URL 的內容」，方法 POST、標頭和本文同上（本文裡的欄位改用捷徑的「捷徑輸入」的主旨、寄件者、內文）。缺點：要手機收到信才會跑，且只有內建「郵件」App 有用，Outlook App 不行。
+2. **只用標準連接器先存起來**：流程改成「當新的電子郵件送達時 (V3)」→「Outlook › 標記為已讀／移到資料夾」，把行程信集中到一個資料夾，等 IT 開放 HTTP 後再接上第 3 步。至少篩選規則可以先調好。
+3. **請 IT 或主管開一個 Process（每個流程）授權**給這一個流程，費用由部門負擔，其他人不用買。
 
 ## 公司行事曆分頁（唯讀，由 iPhone 送過來）
 
