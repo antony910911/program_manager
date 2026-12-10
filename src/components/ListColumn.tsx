@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { AlignLeft, Check, ChevronDown, ChevronRight, Ellipsis, Mail, MessageSquare, Plus, Sparkles, SquareCheck, Trash2, Users, X } from 'lucide-react'
+import { AlignLeft, Check, ChevronDown, ChevronRight, Ellipsis, Mail, MessageSquare, Paperclip, Plus, Sparkles, SquareCheck, Trash2, Users, X } from 'lucide-react'
 import type { AppState, Card, Filter, ID, List } from '../types'
 import type { Action } from '../store'
-import { cardBoard, isSharedCard } from '../store'
+import { cardBoard, fieldText, isSharedCard } from '../store'
 import { doneCards, dropCard, olderDoneCount, visibleCards } from '../dnd'
 import type { Dnd } from '../dnd'
 import { LIST_COLORS, softPreview } from '../theme'
@@ -379,11 +379,23 @@ export function CardTile({ state, card, dragging, landed, showProject, compact, 
               <MessageSquare size={13} /> {card.comments.length}
             </span>
           )}
+          {(card.files?.length ?? 0) + (card.attachments?.length ?? 0) > 0 && (
+            <span className="badge" title="附件">
+              <Paperclip size={13} /> {(card.files?.length ?? 0) + (card.attachments?.length ?? 0)}
+            </span>
+          )}
           {card.checklist.length > 0 && (
             <span className={done === card.checklist.length ? 'badge due done' : 'badge'}>
               <SquareCheck size={13} /> {done}/{card.checklist.length}
             </span>
           )}
+          {board.customFields
+            .filter((f) => f.showOnCard && fieldText(f, card.customFields[f.id]))
+            .map((f) => (
+              <span key={f.id} className="badge field-badge" title={f.name}>
+                {f.type === 'checkbox' ? `✓ ${f.name}` : `${f.name}：${fieldText(f, card.customFields[f.id])}`}
+              </span>
+            ))}
           <span className="spacer" />
           {members.map((m) => (
             <Avatar key={m.id} member={m} size={22} />

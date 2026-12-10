@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AppState, Board, Card, Filter, ID } from '../types'
-import { addDays, boardCards, dayOf, daysBetween, doneDate, isOverdue, matchesFilter, parseYmd, today } from '../store'
+import { addDays, boardCards, dayOf, daysBetween, doneDate, formatDate, isOverdue, matchesFilter, parseYmd, today } from '../store'
 import { Segmented } from '../components/controls'
 
 interface Props {
@@ -90,6 +90,9 @@ export function TimelineView({ state, board, filter, openCard }: Props) {
               {group.map((c) => {
                 const [s, e] = span(c)
                 const label = board.labels.find((l) => c.labelIds.includes(l.id))
+                const width = (daysBetween(s, e) + 1) * DAY_W - 4
+                // Too short to read the title inside: write it after the bar instead.
+                const short = width < 96
                 return (
                   <div key={c.id} className="tl-row">
                     <div className="tl-name" title={c.title}>
@@ -98,21 +101,26 @@ export function TimelineView({ state, board, filter, openCard }: Props) {
                     <div className="tl-track">
                       <div className="tl-today" style={{ left: daysBetween(min, t) * DAY_W + DAY_W / 2 }} />
                       <div
-                        className={'tl-bar' + (isOverdue(c) ? ' overdue' : '') + (c.completed ? ' completed' : '')}
+                        className={'tl-bar' + (isOverdue(c) ? ' overdue' : '') + (c.completed ? ' completed' : '') + (short ? ' short' : '')}
                         style={{
                           left: daysBetween(min, s) * DAY_W + 2,
-                          width: (daysBetween(s, e) + 1) * DAY_W - 4,
-                          background: label?.color ?? '#5e6c84',
+                          width,
+                          background: label?.color ?? state.lists[lid].color ?? 'var(--accent)',
                         }}
                         onClick={() => openCard(c.id)}
                         title={
                           mode === 'actual'
-                            ? `${c.title}：${s} 建立 → ${c.completed ? e + ' 完成' : '進行中'}`
-                            : `${c.title}：${s} → ${e}`
+                            ? `${c.title}：${formatDate(s)} 建立 → ${c.completed ? formatDate(e) + ' 完成' : '進行中'}`
+                            : `${c.title}：${formatDate(s)} → ${formatDate(e)}`
                         }
                       >
-                        {c.title}
+                        {!short && c.title}
                       </div>
+                      {short && (
+                        <button className="tl-after" style={{ left: daysBetween(min, s) * DAY_W + width + 8 }} onClick={() => openCard(c.id)}>
+                          {c.title}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )

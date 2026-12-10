@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AppState, Board, Card, Filter, ID } from '../types'
-import { boardCards, matchesFilter } from '../store'
+import { boardCards, fieldText, formatDate, matchesFilter } from '../store'
 import { Avatar, DueBadge, LabelChip } from '../components/common'
 import { useMembersContext } from '../projects'
 
@@ -81,12 +81,12 @@ export function TableView({ state, board, filter, openCard }: Props) {
                     <Avatar key={m.id} member={m} size={22} />
                   ))}
               </td>
-              <td>{c.startDate ?? '—'}</td>
+              <td>{c.startDate ? formatDate(c.startDate) : '—'}</td>
               <td>
                 <DueBadge card={c} />
               </td>
               {board.customFields.map((f) => (
-                <td key={f.id}>{c.customFields[f.id] || '—'}</td>
+                <td key={f.id}>{fieldText(f, c.customFields[f.id]) || '—'}</td>
               ))}
             </tr>
           ))}

@@ -1,5 +1,5 @@
 import type { AppState, Board, Filter } from '../types'
-import { addDays, boardCards, isOverdue, matchesFilter, today } from '../store'
+import { addDays, boardCards, formatDateTime, isOverdue, matchesFilter, today } from '../store'
 import { useMembersContext } from '../projects'
 
 interface Props {
@@ -98,7 +98,7 @@ export function DashboardView({ state, board, filter }: Props) {
               <li key={a.id}>
                 {who(a.by) && <b>{who(a.by)}：</b>}
                 {a.text}
-                <div className="muted small">{new Date(a.at).toLocaleString()}</div>
+                <div className="muted small">{formatDateTime(a.at)}</div>
               </li>
             ))}
           </ul>

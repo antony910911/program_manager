@@ -3,6 +3,7 @@ import { CalendarDays, RefreshCw } from 'lucide-react'
 import type { CalendarAccount } from '../calendar'
 import { CALENDAR_EVENT, PROVIDER_NAMES, calendarCall, startOAuth } from '../calendar'
 import { ConfirmButton } from './controls'
+import { formatDateTime } from '../store'
 
 interface Props {
   accounts: CalendarAccount[] | null
@@ -161,7 +162,7 @@ function AccountRow({ account: a, busy, act }: { account: CalendarAccount; busy:
       </label>
       <div className="cal-account-foot">
         <span className="muted small">
-          {a.lastError ? <span className="error-text">{a.lastError}</span> : a.lastSync ? `上次同步 ${new Date(a.lastSync).toLocaleString()}` : '尚未同步'}
+          {a.lastError ? <span className="error-text">{a.lastError}</span> : a.lastSync ? `上次同步 ${formatDateTime(a.lastSync)}` : '尚未同步'}
         </span>
         <ConfirmButton
           className="btn small"

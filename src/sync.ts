@@ -51,6 +51,7 @@ export function toDocs(s: AppState): Record<string, Body> {
       home: s.home,
       sharedStarted: s.sharedStarted && Object.fromEntries(Object.entries(s.sharedStarted).filter(([id]) => s.cards[id])),
       assignedNew: s.assignedNew?.filter((id) => s.cards[id]),
+      notify: s.notify,
       sharedCalHash: s.sharedCalHash,
     },
   }

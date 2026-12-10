@@ -1,6 +1,9 @@
 import { useEffect, useReducer } from 'react'
-import type { AppState, Board, BoardBackground, Card, ExtensionKind, Extensions, Filter, ID, List, Member, PetState, Theme, TrashItem } from './types'
+import type { AppState, Board, BoardBackground, Card, CustomField, CustomFieldType, ExtensionKind, Extensions, Filter, ID, List, Member, PetState, Theme, TrashItem } from './types'
 import { defaultExtensions } from './extensions'
+import { RULE_SOURCES, runRules } from './automation'
+import { markRead } from './notifications'
+import type { Rule, RuleSteps } from './automation'
 import { checkUnlocks, gain as petGain, visit as petVisit } from './alien/pet'
 import { BACKGROUND_PRESETS, COVER_COLORS, defaultBackground, defaultTheme } from './theme'
 
@@ -222,11 +225,14 @@ export type Action =
   | { type: 'moveCard'; cardId: ID; toListId: ID; toIndex: number }
   | { type: 'deleteCard'; cardId: ID }
   /** `memberId`: who wrote it, when not this app's own member (a shared project's account id). */
-  | { type: 'addComment'; cardId: ID; text: string; memberId?: ID }
+  | { type: 'addComment'; cardId: ID; text: string; memberId?: ID; mentions?: ID[] }
+  | { type: 'readNotices'; ids: string[] }
   | { type: 'upsertLabel'; boardId: ID; label: { id?: ID; name: string; color: string } }
   | { type: 'deleteLabel'; boardId: ID; labelId: ID }
-  | { type: 'addCustomField'; boardId: ID; name: string; fieldType: 'text' | 'number' | 'select'; options: string[] }
+  | { type: 'addCustomField'; boardId: ID; name: string; fieldType: CustomFieldType; options: string[]; showOnCard?: boolean }
+  | { type: 'updateCustomField'; boardId: ID; fieldId: ID; patch: Partial<Omit<CustomField, 'id'>> }
   | { type: 'deleteCustomField'; boardId: ID; fieldId: ID }
+  | { type: 'setRules'; boardId: ID; rules: Rule[] }
   | { type: 'reset' }
   | { type: 'petVisit' }
   | { type: 'autoStart' }
@@ -534,7 +540,13 @@ function baseReducer(s: AppState, a: Action): AppState {
     }
     case 'addComment': {
       const card = s.cards[a.cardId]
-      const comment = { id: uid(), memberId: a.memberId ?? s.currentMemberId, text: a.text, createdAt: new Date().toISOString() }
+      const comment = {
+        id: uid(),
+        memberId: a.memberId ?? s.currentMemberId,
+        text: a.text,
+        createdAt: new Date().toISOString(),
+        ...(a.mentions?.length ? { mentions: a.mentions } : {}),
+      }
       return { ...s, cards: { ...s.cards, [a.cardId]: { ...card, comments: [...card.comments, comment] } } }
     }
     case 'upsertLabel': {
@@ -556,8 +568,21 @@ function baseReducer(s: AppState, a: Action): AppState {
     }
     case 'addCustomField': {
       const board = s.boards[a.boardId]
-      const field = { id: uid(), name: a.name, type: a.fieldType, options: a.options }
+      const field: CustomField = { id: uid(), name: a.name, type: a.fieldType, options: a.options, showOnCard: a.showOnCard ?? false }
       return { ...s, boards: { ...s.boards, [a.boardId]: { ...board, customFields: [...board.customFields, field] } } }
+    }
+    case 'readNotices':
+      return { ...s, notify: markRead(s.notify, a.ids) }
+    case 'setRules': {
+      const board = s.boards[a.boardId]
+      if (!board) return s
+      return { ...s, boards: { ...s.boards, [a.boardId]: { ...board, rules: a.rules } } }
+    }
+    case 'updateCustomField': {
+      const board = s.boards[a.boardId]
+      if (!board) return s
+      const customFields = board.customFields.map((f) => (f.id === a.fieldId ? { ...f, ...a.patch } : f))
+      return { ...s, boards: { ...s.boards, [a.boardId]: { ...board, customFields } } }
     }
     case 'deleteCustomField': {
       const board = s.boards[a.boardId]
@@ -1085,8 +1110,18 @@ function rewardLine(r: { levelUp?: number | null; unlocked?: { name: string }[] 
   return { text, at: Date.now() }
 }
 
+const ruleSteps: RuleSteps = {
+  updateCard: (s, cardId, patch) => baseReducer(s, { type: 'updateCard', cardId, patch }),
+  moveCard: (s, cardId, toListId, toIndex) => baseReducer(s, { type: 'moveCard', cardId, toListId, toIndex }),
+  log: (s, boardId, text) => log(s, boardId, text),
+  boardOfList: (s, listId) => boardOfList(s, listId),
+  today,
+  addDays,
+}
+
 export function reducer(s: AppState, a: Action): AppState {
-  const next = baseReducer(s, a)
+  let next = baseReducer(s, a)
+  if (next !== s && RULE_SOURCES.has(a.type)) next = runRules(s, next, ruleSteps)
   if (a.type !== 'hydrate' && next !== s && readOnlyProjects.size && touchesReadOnly(s, next)) return s
   const reward = next === s ? null : rewardFor(s, next, a)
   if (!reward) return next
@@ -1154,7 +1189,9 @@ export function migrate(s: AppState): AppState {
   const missing = Object.keys(boards).filter((id) => id !== focusBoardId && !boardOrder.includes(id))
   if (missing.length || boardOrder.length !== s.boardOrder?.length) boardOrder = [...boardOrder, ...missing]
   else boardOrder = s.boardOrder
-  return { ...s, focusBoardId, boards, lists, cards, theme, trash, pet, automation, boardOrder }
+  // Notifications start from the first time this version runs: older comments don't fill the bell.
+  const notify = s.notify ?? { since: new Date().toISOString(), read: [] }
+  return { ...s, focusBoardId, boards, lists, cards, theme, trash, pet, automation, boardOrder, notify }
 }
 
 function load(key: string): AppState {
@@ -1217,6 +1254,14 @@ export function formatDate(d: string): string {
   return `${date.getMonth() + 1}月${date.getDate()}日`
 }
 
+/** A moment as "12月10日 11:29" (the year too when it isn't this year). */
+export function formatDateTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const year = d.getFullYear() !== new Date().getFullYear() ? `${d.getFullYear()}年` : ''
+  return `${year}${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 /** Local calendar day of an ISO timestamp. */
 export const dayOf = (iso: string) => ymd(new Date(iso))
 
@@ -1259,4 +1304,21 @@ export function unreadAssigned(s: AppState): ID[] {
     const c = s.cards[id]
     return c && !c.completed && !c.archived && isSharedCard(s, c)
   })
+}
+
+/** Chinese name of a custom field type, for settings. */
+export const FIELD_TYPE_NAMES: Record<CustomFieldType, string> = {
+  text: '文字',
+  number: '數字',
+  select: '下拉選單',
+  checkbox: '勾選框',
+  date: '日期',
+}
+
+/** A custom field value as text for the table and the card tile; '' when empty. */
+export function fieldText(field: CustomField, value: string | undefined): string {
+  if (!value) return ''
+  if (field.type === 'checkbox') return value === '1' ? '✓' : ''
+  if (field.type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDate(value) : value
+  return value
 }
