@@ -92,8 +92,9 @@ VITE_SUPABASE_ANON_KEY=eyJ...
 | 5 | [`supabase/grabit.sql`](supabase/grabit.sql) | 卡片附件從 Grabit 選檔案 |
 | 6 | [`supabase/mail.sql`](supabase/mail.sql)（要在 `inbox.sql` 之後） | Outlook 郵件變成卡片（Power Automate） |
 | 7 | [`supabase/calendar.sql`](supabase/calendar.sql)，再 [`supabase/calendar-cron.sql`](supabase/calendar-cron.sql) | 行事曆同步（見下面「連接行事曆」） |
+| 8 | [`supabase/attachments.sql`](supabase/attachments.sql)（要在 `shared.sql` 之後） | 卡片直接上傳檔案（每個最多 25 MB；共用專案的成員都能開） |
 
-`schema.sql` 一定要最先跑；其他都在它之後，彼此沒有先後（只有 `calendar-cron.sql` 要在 `calendar.sql` 之後、`mail.sql` 要在 `inbox.sql` 之後）。每一段都可以重複執行，不會動到資料，所以每次更新到新版後，把跑過的都再跑一次最保險。
+`schema.sql` 一定要最先跑；其他都在它之後，彼此沒有先後（只有 `calendar-cron.sql` 要在 `calendar.sql` 之後、`mail.sql` 要在 `inbox.sql` 之後、`attachments.sql` 要在 `shared.sql` 之後）。每一段都可以重複執行，不會動到資料，所以每次更新到新版後，把跑過的都再跑一次最保險。
 
 ## 共用專案（和同事一起用同一個看板）
 

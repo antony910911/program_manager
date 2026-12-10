@@ -1,3 +1,6 @@
+import type { Rule } from './automation'
+import type { NotifyState } from './notifications'
+
 export type ID = string
 
 export interface Label {
@@ -23,6 +26,8 @@ export interface Comment {
   memberId: ID
   text: string
   createdAt: string
+  /** Member ids @mentioned in the text (notifications.ts). */
+  mentions?: ID[]
 }
 
 /** A file attached to a card. Only a reference: the file stays in Grabit, opened with each viewer's own Grabit key. */
@@ -46,6 +51,19 @@ export interface CardAttachment {
   linkedBy?: string
 }
 
+/** A file uploaded to a card; the file itself is in Supabase Storage at `path` (files.ts). */
+export interface CardFile {
+  id: ID
+  name: string
+  size: number
+  /** MIME type, '' when the browser didn't know. */
+  type: string
+  path: string
+  uploadedAt: string
+  /** Account that uploaded it. */
+  uploadedBy?: string
+}
+
 export interface Card {
   id: ID
   listId: ID
@@ -64,6 +82,8 @@ export interface Card {
   customFields: Record<ID, string>
   /** Grabit files attached to this card (references only). */
   attachments?: CardAttachment[]
+  /** Files uploaded to this card (Supabase Storage, see files.ts). */
+  files?: CardFile[]
   /** Card cover color (Premium feature); null = no cover. */
   cover: string | null
   /** Project (board) the card belongs to; kept while it sits in a focus list. */
@@ -108,11 +128,16 @@ export interface Pin {
   before: ID | null
 }
 
+export type CustomFieldType = 'text' | 'number' | 'select' | 'checkbox' | 'date'
+
 export interface CustomField {
   id: ID
   name: string
-  type: 'text' | 'number' | 'select'
+  /** checkbox stores '1' / ''; date stores YYYY-MM-DD. */
+  type: CustomFieldType
   options: string[]
+  /** Show the value on the card tile in the board (like Trello's "show field on front of card"). */
+  showOnCard?: boolean
 }
 
 export interface BoardBackground {
@@ -132,6 +157,8 @@ export interface Board {
   listIds: ID[]
   labels: Label[]
   customFields: CustomField[]
+  /** Automation rules ("when … then …"), see automation.ts. */
+  rules?: Rule[]
   /** Folded away below 雙層模式 (e.g. last year's project); the board itself is unchanged. */
   hiddenInSplit?: boolean
   /**
@@ -247,6 +274,8 @@ export interface AppState {
   assignedNew?: ID[]
   /** Shared cards assigned to this user that were already put in the top 待辦 list once (not put there again). */
   assignedSeen?: ID[]
+  /** Notifications this user has read (the bell, notifications.ts). */
+  notify?: NotifyState
 }
 
 /** A button in the top bar. */

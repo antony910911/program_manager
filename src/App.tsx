@@ -32,10 +32,12 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import type { Board, BoardBackground, ExtensionKind, Filter, ID, ViewKind } from './types'
+import type { Board, BoardBackground, CustomFieldType, ExtensionKind, Filter, ID, ViewKind } from './types'
 import { datedCards } from './views/companyCards'
-import { BOARD_TEMPLATES, LABEL_COLORS, assignedCards, boardCards, cardBoard, unreadAssigned, emptyFilter, useAppStore } from './store'
+import { BOARD_TEMPLATES, FIELD_TYPE_NAMES, LABEL_COLORS, assignedCards, boardCards, cardBoard, unreadAssigned, emptyFilter, useAppStore } from './store'
 import type { Action } from './store'
+import { RulesEditor } from './components/RulesEditor'
+import { NotificationBell } from './components/NotificationBell'
 import { BACKGROUND_PRESETS, backgroundCss, defaultBackground, labelStyle, themeVars } from './theme'
 import { Avatar, BrandMark, InlineEdit } from './components/common'
 import { CardModal } from './components/CardModal'
@@ -307,6 +309,7 @@ export default function App({ account }: { account: Account | null }) {
             <ExternalLink size={16} />
           </a>
         )}
+        <NotificationBell state={state} dispatch={dispatch} openCard={setOpenCardId} />
         <button
           className="top-btn"
           title={showCompany ? '設定（公司行事曆）' : '設定'}
@@ -741,7 +744,7 @@ function BoardSettings({
   onDeleted: () => void
 }) {
   const [fieldName, setFieldName] = useState('')
-  const [fieldType, setFieldType] = useState<'text' | 'number' | 'select'>('text')
+  const [fieldType, setFieldType] = useState<CustomFieldType>('text')
   const [fieldOptions, setFieldOptions] = useState('')
   const isFocus = board.id === state.focusBoardId
   const archived = Object.values(state.cards).filter(
@@ -809,11 +812,19 @@ function BoardSettings({
               <span>
                 {f.name}{' '}
                 <span className="muted small">
-                  ({f.type}
-                  {f.options.length ? `: ${f.options.join(', ')}` : ''})
+                  （{FIELD_TYPE_NAMES[f.type]}
+                  {f.options.length ? `：${f.options.join('、')}` : ''}）
                 </span>
               </span>
               <span className="spacer" />
+              <label className="inline-check small" title="在看板的卡片上顯示這個欄位的值">
+                <input
+                  type="checkbox"
+                  checked={!!f.showOnCard}
+                  onChange={(e) => dispatch({ type: 'updateCustomField', boardId: board.id, fieldId: f.id, patch: { showOnCard: e.target.checked } })}
+                />
+                顯示在卡片上
+              </label>
               <button className="icon-btn" aria-label="刪除欄位" onClick={() => dispatch({ type: 'deleteCustomField', boardId: board.id, fieldId: f.id })}>
                 <Trash2 size={15} />
               </button>
@@ -844,6 +855,8 @@ function BoardSettings({
               <option value="text">文字</option>
               <option value="number">數字</option>
               <option value="select">下拉選單</option>
+              <option value="checkbox">勾選框</option>
+              <option value="date">日期</option>
             </select>
             {fieldType === 'select' && (
               <input placeholder="選項，用逗號分隔" value={fieldOptions} onChange={(e) => setFieldOptions(e.target.value)} />
@@ -851,6 +864,8 @@ function BoardSettings({
             <button className="btn primary">新增欄位</button>
           </form>
         </section>
+
+        <RulesEditor state={state} board={board} dispatch={dispatch} readOnly={isReadOnlyBoard(board)} />
 
         <section>
           <h4>

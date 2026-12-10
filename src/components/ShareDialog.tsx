@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Copy, Link2, LogOut, Mail, Trash2, Undo2, UserRound, Users, X } from 'lucide-react'
 import type { Board } from '../types'
 import type { Action } from '../store'
+import { formatDateTime } from '../store'
 import { ACCENT_SWATCHES } from '../theme'
 import {
   ROLE_NAMES,
@@ -375,7 +376,7 @@ function InviteSection({ projectId }: { projectId: string }) {
           {active.map((i) => (
             <div key={i.id} className="row small">
               <span>
-                {ROLE_NAMES[i.role]} · 到 {new Date(i.expiresAt).toLocaleDateString()} · 已用 {i.uses} 次
+                {ROLE_NAMES[i.role]} · 到 {formatDateTime(i.expiresAt).split(' ')[0]} · 已用 {i.uses} 次
               </span>
               <span className="spacer" />
               <ConfirmButton

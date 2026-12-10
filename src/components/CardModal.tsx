@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import type { AppState, Board, Card } from '../types'
+import type { AppState, Board, Card, Member } from '../types'
 import type { Action } from '../store'
-import { doneDate, formatDate, uid } from '../store'
+import { doneDate, formatDate, formatDateTime, uid } from '../store'
+import { findMentions, mentionQuery } from '../notifications'
 import { Undo2, Archive, CheckSquare, MessageSquare, Palette, Tag, Trash2, Users, X, AlignLeft, PinOff, CalendarDays, ChevronRight, Type } from 'lucide-react'
 import { COVER_COLORS, labelStyle, softPreview } from '../theme'
 import { Avatar, InlineEdit } from './common'
@@ -9,6 +10,7 @@ import { ConfirmButton } from './controls'
 import { useMembersContext } from '../projects'
 import { isReadOnlyBoard, pinnedIn } from '../store'
 import { GrabitAttachments } from './GrabitAttachments'
+import { FileAttachments } from './FileAttachments'
 
 interface Props {
   state: AppState
@@ -16,6 +18,15 @@ interface Props {
   card: Card
   dispatch: (a: Action) => void
   onClose: () => void
+}
+
+/** A comment with its @mentions highlighted. */
+function MentionText({ text, members }: { text: string; members: Member[] }) {
+  const names = members.map((m) => m.name).filter(Boolean).sort((a, b) => b.length - a.length)
+  if (!names.length || !text.includes('@')) return <>{text}</>
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const parts = text.split(new RegExp(`(@(?:${names.map(esc).join('|')}))`, 'g'))
+  return <>{parts.map((p, i) => (i % 2 ? <span key={i} className="mention">{p}</span> : p))}</>
 }
 
 export function CardModal({ state, board, card, dispatch, onClose }: Props) {
@@ -35,6 +46,10 @@ export function CardModal({ state, board, card, dispatch, onClose }: Props) {
   const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v])
   // Shared project cards are assigned to the project's members; own boards use the user's name tags.
   const members = useMembersContext()
+  const boardMembers = members.forBoard(board)
+  const query = mentionQuery(comment)
+  const picks = query === null ? [] : boardMembers.filter((m) => m.name.toLowerCase().includes(query.toLowerCase())).slice(0, 6)
+  const pick = (name: string) => setComment((c) => c.replace(/@[^\s@]*$/, '@' + name + ' '))
   const pickable = members.forBoard(board)
   // Name tags put on before the board was shared stay visible (and can be taken off) until replaced.
   const others = members.all.filter((m) => card.memberIds.includes(m.id) && !pickable.some((p) => p.id === m.id))
@@ -226,9 +241,11 @@ export function CardModal({ state, board, card, dispatch, onClose }: Props) {
                     const v = card.customFields[f.id] ?? ''
                     const set = (val: string) => update({ customFields: { ...card.customFields, [f.id]: val } })
                     return (
-                      <label key={f.id}>
+                      <label key={f.id} className={f.type === 'checkbox' ? 'field-check' : undefined}>
                         {f.name}
-                        {f.type === 'select' ? (
+                        {f.type === 'checkbox' ? (
+                          <input type="checkbox" checked={v === '1'} onChange={(e) => set(e.target.checked ? '1' : '')} />
+                        ) : f.type === 'select' ? (
                           <select value={v} onChange={(e) => set(e.target.value)}>
                             <option value="">—</option>
                             {f.options.map((o) => (
@@ -287,6 +304,8 @@ export function CardModal({ state, board, card, dispatch, onClose }: Props) {
               </form>
             </section>
 
+            <FileAttachments card={card} projectId={board.projectId} readOnly={readOnly} update={update} />
+
             <GrabitAttachments card={card} readOnly={readOnly} me={members.meFor(board)} update={update} />
 
             <section>
@@ -298,11 +317,33 @@ export function CardModal({ state, board, card, dispatch, onClose }: Props) {
                 onSubmit={(e) => {
                   e.preventDefault()
                   if (!comment.trim()) return
-                  dispatch({ type: 'addComment', cardId: card.id, text: comment.trim(), memberId: members.meFor(board) })
+                  const mentions = findMentions(comment, boardMembers)
+                  dispatch({ type: 'addComment', cardId: card.id, text: comment.trim(), memberId: members.meFor(board), mentions })
                   setComment('')
                 }}
               >
-                <input placeholder="撰寫留言…" value={comment} onChange={(e) => setComment(e.target.value)} />
+                <div className="mention-box">
+                  <input
+                    placeholder="撰寫留言…輸入 @ 可以提到成員"
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (picks.length && (e.key === 'Tab' || (e.key === 'Enter' && query))) {
+                        e.preventDefault()
+                        pick(picks[0].name)
+                      }
+                    }}
+                  />
+                  {picks.length > 0 && (
+                    <div className="mention-picker" role="listbox" aria-label="提到成員">
+                      {picks.map((m) => (
+                        <button type="button" key={m.id} role="option" aria-selected={false} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(m.name)}>
+                          <Avatar member={m} size={20} /> {m.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button className="btn primary">送出</button>
               </form>
               {[...card.comments].reverse().map((c) => {
@@ -312,9 +353,11 @@ export function CardModal({ state, board, card, dispatch, onClose }: Props) {
                     {m && <Avatar member={m} size={24} />}
                     <div>
                       <div className="muted small">
-                        {m?.name} · {new Date(c.createdAt).toLocaleString()}
+                        {m?.name} · {formatDateTime(c.createdAt)}
                       </div>
-                      <div>{c.text}</div>
+                      <div>
+                        <MentionText text={c.text} members={boardMembers} />
+                      </div>
                     </div>
                   </div>
                 )
