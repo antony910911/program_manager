@@ -1579,6 +1579,14 @@ input.full {
 .tl-bar.completed {
   opacity: 0.45;
 }
+.tl-bar.cut-start {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.tl-bar.cut-end {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
 .tl-bar.short {
   padding: 0;
 }

@@ -6,6 +6,7 @@ import { findMentions, mentionQuery } from '../notifications'
 import { Undo2, Archive, CheckSquare, MessageSquare, Palette, Tag, Trash2, Users, X, AlignLeft, PinOff, CalendarDays, ChevronRight, Type } from 'lucide-react'
 import { COVER_COLORS, labelStyle, softPreview } from '../theme'
 import { Avatar, InlineEdit } from './common'
+import { useEscapeToClose } from './useEscapeToClose'
 import { ConfirmButton } from './controls'
 import { useMembersContext } from '../projects'
 import { isReadOnlyBoard, pinnedIn } from '../store'
@@ -31,6 +32,7 @@ function MentionText({ text, members }: { text: string; members: Member[] }) {
 
 export function CardModal({ state, board, card, dispatch, onClose }: Props) {
   const update = (patch: Partial<Card>) => dispatch({ type: 'updateCard', cardId: card.id, patch })
+  useEscapeToClose(onClose)
   const [desc, setDesc] = useState(card.description)
   const [newItem, setNewItem] = useState('')
   const [comment, setComment] = useState('')

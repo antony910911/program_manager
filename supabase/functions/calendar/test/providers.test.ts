@@ -186,3 +186,13 @@ test('iCloud: never sends the login to other hosts', async () => {
   mockFetch(() => new Response('', { status: 302, headers: { Location: 'https://evil.example.com/' } }))
   await assert.rejects(icloudProvider('me@gmail.com', 'x').calendars(), /不明的位置/)
 })
+
+test('iCloud logins only go to icloud.com over https', async () => {
+  const { isIcloud } = await import('../icloud.ts')
+  assert.equal(isIcloud(new URL('https://p42-caldav.icloud.com/123/calendars/home/')), true)
+  assert.equal(isIcloud(new URL('https://caldav.icloud.com')), true)
+  assert.equal(isIcloud(new URL('http://caldav.icloud.com')), false)
+  assert.equal(isIcloud(new URL('https://evil.example/icloud.com')), false)
+  assert.equal(isIcloud(new URL('https://icloud.com.evil.example/')), false)
+  assert.equal(isIcloud(new URL('https://noticloud.com/')), false)
+})

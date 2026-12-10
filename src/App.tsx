@@ -40,6 +40,7 @@ import { RulesEditor } from './components/RulesEditor'
 import { NotificationBell } from './components/NotificationBell'
 import { BACKGROUND_PRESETS, backgroundCss, defaultBackground, labelStyle, themeVars } from './theme'
 import { Avatar, BrandMark, InlineEdit } from './components/common'
+import { useEscapeToClose } from './components/useEscapeToClose'
 import { CardModal } from './components/CardModal'
 import { AppearancePanel } from './components/AppearancePanel'
 import { TrashModal } from './components/TrashModal'
@@ -743,6 +744,7 @@ function BoardSettings({
   onTrash: () => void
   onDeleted: () => void
 }) {
+  useEscapeToClose(onClose)
   const [fieldName, setFieldName] = useState('')
   const [fieldType, setFieldType] = useState<CustomFieldType>('text')
   const [fieldOptions, setFieldOptions] = useState('')

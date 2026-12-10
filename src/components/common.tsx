@@ -167,3 +167,4 @@ export function BrandMark({ size = 18 }: { size?: number }) {
     </svg>
   )
 }
+

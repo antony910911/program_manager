@@ -114,6 +114,11 @@ create policy "insert own profile" on public.profiles
 create policy "update own profile" on public.profiles
   for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 
+-- Colors are only ever "#rrggbb"-style values: they end up in other members' page styles.
+update public.profiles set color = '#007aff' where color !~ '^#[0-9a-fA-F]{3,8}$';
+alter table public.profiles drop constraint if exists profiles_color_hex;
+alter table public.profiles add constraint profiles_color_hex check (color ~ '^#[0-9a-fA-F]{3,8}$');
+
 -- Projects are created with create_project() below.
 drop policy if exists "read my projects" on public.projects;
 drop policy if exists "owners rename" on public.projects;
@@ -337,7 +342,8 @@ begin
   if addr !~ '^[^@[:space:]]+@[^@[:space:]]+$' then
     raise exception 'invalid email' using errcode = '22023';
   end if;
-  select id into uid from auth.users where lower(email) = addr limit 1;
+  -- An account whose address isn't confirmed yet waits like one that doesn't exist (claimed once confirmed).
+  select id into uid from auth.users where lower(email) = addr and email_confirmed_at is not null limit 1;
   if uid is null then
     insert into public.project_email_invites (project_id, email, role, created_by)
     values (p_project, addr, p_role, auth.uid())
@@ -367,7 +373,9 @@ begin
   if auth.uid() is null then
     return 0;
   end if;
-  select lower(email) into addr from auth.users where id = auth.uid();
+  -- Only an address the person has proven is theirs (confirmed), so nobody can sign up with a colleague's address
+  -- and pick up the projects it was invited to.
+  select lower(email) into addr from auth.users where id = auth.uid() and email_confirmed_at is not null;
   if addr is null or not exists (select 1 from public.project_email_invites where email = addr) then
     return 0;
   end if;

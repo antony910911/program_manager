@@ -6,6 +6,8 @@ import { addDays, wallToUtc } from './events.ts'
 import type { Provider } from './sync.ts'
 
 const ROOT = 'https://caldav.icloud.com'
+/** Only https addresses on icloud.com get the login. */
+export const isIcloud = (u: URL) => u.protocol === 'https:' && /(^|\.)icloud\.com$/.test(u.hostname) && !u.username && !u.password
 
 // ---------- iCalendar (RFC 5545), only what calendar events need ----------
 
@@ -142,6 +144,9 @@ export function icloudProvider(username: string, password: string): Provider & {
   const urlOf = (res: Response) => finalUrl.get(res) ?? ROOT + '/'
   const dav = async (url: string, method: string, body?: string, headers: Record<string, string> = {}) => {
     let target = url.startsWith('http') ? url : ROOT + url
+    // The calendar address comes from the app (it can be changed there), so the Apple ID login is only ever sent
+    // to iCloud itself, never to an address someone typed in.
+    if (!isIcloud(new URL(target))) throw new Error('不是 iCloud 的行事曆位址：' + new URL(target).host)
     for (let hop = 0; hop < 5; hop++) {
       const res = await fetch(target, {
         method,
@@ -157,7 +162,7 @@ export function icloudProvider(username: string, password: string): Provider & {
       const next = res.headers.get('location')
       if (res.status >= 300 && res.status < 400 && next) {
         const to = new URL(next, target)
-        if (to.protocol !== 'https:' || !/(^|\.)icloud\.com$/.test(to.hostname)) throw new Error('iCloud 轉址到不明的位置：' + to.host)
+        if (!isIcloud(to)) throw new Error('iCloud 轉址到不明的位置：' + to.host)
         target = to.toString()
         continue
       }

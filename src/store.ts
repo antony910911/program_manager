@@ -1249,9 +1249,11 @@ export function matchesFilter(c: Card, f: Filter): boolean {
 
 export const emptyFilter: Filter = { text: '', labelIds: [], memberIds: [], due: 'all' }
 
+/** A day as "12月10日"; a day in another year also shows the year ("2027年1月5日"), so it can't be mistaken for this year's. */
 export function formatDate(d: string): string {
   const date = parseYmd(d)
-  return `${date.getMonth() + 1}月${date.getDate()}日`
+  const year = date.getFullYear() !== new Date().getFullYear() ? `${date.getFullYear()}年` : ''
+  return `${year}${date.getMonth() + 1}月${date.getDate()}日`
 }
 
 /** A moment as "12月10日 11:29" (the year too when it isn't this year). */

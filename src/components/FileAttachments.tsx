@@ -91,7 +91,9 @@ export function FileAttachments({
           <button className="attachment-name" onClick={() => void open(f)} title="在新分頁開啟">
             {f.name}
           </button>
-          <span className="muted small">{formatBytes(f.size)}</span>
+          <span className="muted small" title={projectId && !f.path.startsWith(`p/${projectId}/`) ? '這個檔案是卡片放進共用專案之前上傳的，只有上傳的人打得開；要讓大家都能開，請重新上傳一次。' : undefined}>
+            {projectId && !f.path.startsWith(`p/${projectId}/`) ? '只有上傳者能開' : formatBytes(f.size)}
+          </span>
           <button className="icon-btn" aria-label="下載" title="下載" onClick={() => void open(f, true)}>
             <Download size={14} />
           </button>

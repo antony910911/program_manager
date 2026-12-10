@@ -71,6 +71,21 @@ exception when others then
 end;
 $$;
 
+-- One line of the Shortcut's text as JSON, or null when that line isn't valid JSON (so one broken event, e.g. a
+-- title with a stray quote, doesn't make the whole push fail).
+create or replace function public.company_calendar_json(v text)
+returns jsonb
+language plpgsql
+immutable
+set search_path = public
+as $$
+begin
+  return v::jsonb;
+exception when others then
+  return null;
+end;
+$$;
+
 create or replace function public.company_calendar_push(p_key text, p_events jsonb)
 returns jsonb
 language plpgsql
@@ -98,9 +113,10 @@ begin
       evs := raw::jsonb;
     exception when others then
       -- One JSON object per line.
-      select coalesce(jsonb_agg(line::jsonb), '[]'::jsonb) into evs
+      select coalesce(jsonb_agg(j), '[]'::jsonb) into evs
         from regexp_split_to_table(raw, E'\r?\n') line
-        where btrim(line) like '{%';
+        cross join lateral public.company_calendar_json(line) j
+        where btrim(line) like '{%' and j is not null;
     end;
     if jsonb_typeof(evs) = 'object' and not evs ? 'events' then
       evs := jsonb_build_array(evs);

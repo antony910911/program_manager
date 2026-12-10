@@ -17,6 +17,12 @@ const DAY_W = 32
  * 計畫 draws start → due date (cards need one of them); 實際 draws created → completed (or today if still open),
  * so every card shows up and the year can be looked back on as it really went.
  */
+/** How far the chart reaches from today at most, in days. */
+const WINDOW_BACK = 180
+const WINDOW_AHEAD = 365
+const minDate = (a: string, b: string) => (a < b ? a : b)
+const maxDate = (a: string, b: string) => (a > b ? a : b)
+
 export function TimelineView({ state, board, filter, openCard }: Props) {
   const [mode, setMode] = useState<'plan' | 'actual'>('plan')
   const t = today()
@@ -35,14 +41,10 @@ export function TimelineView({ state, board, filter, openCard }: Props) {
     return s <= e ? [s, e] : [e, s]
   }
   const allDates = cards.flatMap(span).concat(t)
-  const min = addDays(
-    allDates.reduce((a, b) => (a < b ? a : b)),
-    -3,
-  )
-  const max = addDays(
-    allDates.reduce((a, b) => (a > b ? a : b)),
-    7,
-  )
+  // One far-off date (a due date years ahead, an old card in 實際) would make the chart thousands of days wide:
+  // show at most WINDOW_BACK days before today and WINDOW_AHEAD after, and cut bars at the edges.
+  const min = maxDate(addDays(allDates.reduce((a, b) => (a < b ? a : b)), -3), addDays(t, -WINDOW_BACK))
+  const max = minDate(addDays(allDates.reduce((a, b) => (a > b ? a : b)), 7), addDays(t, WINDOW_AHEAD))
   const total = daysBetween(min, max) + 1
   const days = Array.from({ length: total }, (_, i) => addDays(min, i))
 
@@ -88,7 +90,11 @@ export function TimelineView({ state, board, filter, openCard }: Props) {
                 )}
               </div>
               {group.map((c) => {
-                const [s, e] = span(c)
+                const [s0, e0] = span(c)
+                const s = maxDate(s0, min)
+                const e = minDate(e0, max)
+                const clipped = s !== s0 || e !== e0
+                if (s > e) return null // entirely outside the shown range
                 const label = board.labels.find((l) => c.labelIds.includes(l.id))
                 const width = (daysBetween(s, e) + 1) * DAY_W - 4
                 // Too short to read the title inside: write it after the bar instead.
@@ -101,7 +107,7 @@ export function TimelineView({ state, board, filter, openCard }: Props) {
                     <div className="tl-track">
                       <div className="tl-today" style={{ left: daysBetween(min, t) * DAY_W + DAY_W / 2 }} />
                       <div
-                        className={'tl-bar' + (isOverdue(c) ? ' overdue' : '') + (c.completed ? ' completed' : '') + (short ? ' short' : '')}
+                        className={'tl-bar' + (isOverdue(c) ? ' overdue' : '') + (c.completed ? ' completed' : '') + (short ? ' short' : '') + (s !== s0 ? ' cut-start' : '') + (e !== e0 ? ' cut-end' : '')}
                         style={{
                           left: daysBetween(min, s) * DAY_W + 2,
                           width,
@@ -110,8 +116,8 @@ export function TimelineView({ state, board, filter, openCard }: Props) {
                         onClick={() => openCard(c.id)}
                         title={
                           mode === 'actual'
-                            ? `${c.title}：${formatDate(s)} 建立 → ${c.completed ? formatDate(e) + ' 完成' : '進行中'}`
-                            : `${c.title}：${formatDate(s)} → ${formatDate(e)}`
+                            ? `${c.title}：${formatDate(s0)} 建立 → ${c.completed ? formatDate(e0) + ' 完成' : '進行中'}${clipped ? '（超出畫面的部分沒有畫出來）' : ''}`
+                            : `${c.title}：${formatDate(s0)} → ${formatDate(e0)}${clipped ? '（超出畫面的部分沒有畫出來）' : ''}`
                         }
                       >
                         {!short && c.title}

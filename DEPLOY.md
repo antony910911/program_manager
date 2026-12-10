@@ -36,7 +36,9 @@
    - **Site URL** 填你的網址：`https://antony910911.github.io/program_manager/`
    - **Redirect URLs** 按 Add URL，再加一次同一個網址
    - 確認信和「Email 連結登入」點下去之後，會回到這個網址。
-2. （可選，只有自己用時建議做）**Authentication** → **Sign In / Providers** → **Email**：把 **Confirm email** 關掉。這樣註冊後不用收確認信，可以直接登入。
+2. （可選，**只有自己一個人用、不和同事共用專案時**才做）**Authentication** → **Sign In / Providers** → **Email**：把 **Confirm email** 關掉。這樣註冊後不用收確認信，可以直接登入。
+   > ⚠️ 會和同事共用專案、用 Email 邀請人的話，**請保持 Confirm email 開著**。關掉之後，任何人都能用同事的 Email 註冊（不用證明信箱是他的），然後拿到邀請那個 Email 的共用專案。
+3. （建議，大家都註冊好之後）同一頁把 **Allow new users to sign up** 關掉。網址是公開的，開著的話陌生人也能註冊帳號、用你的 Supabase 空間（包括上傳檔案）。之後要加新同事時再暫時打開。
 
 ## 第 4 步：複製兩個連線資訊
 
